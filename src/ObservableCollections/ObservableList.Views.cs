@@ -228,21 +228,17 @@ namespace ObservableCollections
                                 using var valueViews = new FixedArray<(T, TView)>(length);
                                 using var views = new FixedArray<TView>(length);
                                 using var matches = new FixedBoolArray(length < FixedBoolArray.StackallocSize ? stackalloc bool[length] : default, length);
-                                var isMatchAll = true;
+                                int matchedCount = 0;
                                 for (int i = 0; i < items.Length; i++)
                                 {
                                     var item = items[i];
                                     var view = selector(item);
                                     views.Span[i] = view;
                                     valueViews.Span[i] = (item, view);
-                                    var isMatch = matches.Span[i] = Filter.IsMatch(item, view);
+                                    bool isMatch = matches.Span[i] = Filter.IsMatch(item, view);
                                     if (isMatch)
                                     {
-                                        filteredCount++; // increment in this process
-                                    }
-                                    else
-                                    {
-                                        isMatchAll = false;
+                                        matchedCount++;
                                     }
                                 }
 
@@ -257,7 +253,8 @@ namespace ObservableCollections
                                     list.InsertRange(e.NewStartingIndex, xs.AsEnumerable());
                                 }
 #endif
-                                this.InvokeOnAddRange(ViewChanged, RejectedViewChanged, e.NewItems, views.Span, isMatchAll, matches.Span, e.NewStartingIndex);
+                                filteredCount += matchedCount;
+                                this.InvokeOnAddRange(ViewChanged, RejectedViewChanged, e.NewItems, views.Span, matchedCount == length, matches.Span, e.NewStartingIndex);
                             }
                             break;
                         case NotifyCollectionChangedAction.Remove:

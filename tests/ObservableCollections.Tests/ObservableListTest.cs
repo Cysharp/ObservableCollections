@@ -70,6 +70,32 @@ namespace ObservableCollections.Tests
             Equal2(100, 400, 200, 300);
         }
 
+        [Fact]
+        public void AddRangePreservesViewWhenSelectorThrows()
+        {
+            var SourceList = new ObservableList<int>(new[] { 1 });
+            using var View = SourceList.CreateView(x => x == 3 ? throw new InvalidOperationException() : x);
+
+            Assert.Throws<InvalidOperationException>(() => SourceList.AddRange(new[] { 2, 3 }));
+
+            View.Should().Equal(1);
+            View.Count.Should().Be(1);
+        }
+
+        [Fact]
+        public void InsertRangePreservesViewWhenFilterThrows()
+        {
+            var SourceList = new ObservableList<int>(new[] { 2, 5, 6 });
+            using var View = SourceList.CreateView(x => x);
+            View.AttachFilter(x => x == 9 ? throw new InvalidOperationException() : x % 2 == 0);
+
+            Assert.Throws<InvalidOperationException>(() => SourceList.InsertRange(1, new[] { 3, 4, 9 }));
+
+            View.Unfiltered.Select(x => x.Value).Should().Equal(2, 5, 6);
+            View.Should().Equal(2, 6);
+            View.Count.Should().Be(2);
+        }
+
         /// <summary>
         /// Guarantees that RemoveRange removes exactly the requested range and raises a single Remove notification
         /// that carries the removed elements in order together with the starting index of the range.
