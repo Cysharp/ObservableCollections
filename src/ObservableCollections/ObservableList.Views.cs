@@ -229,6 +229,7 @@ namespace ObservableCollections
                                 using var views = new FixedArray<TView>(length);
                                 using var matches = new FixedBoolArray(length < FixedBoolArray.StackallocSize ? stackalloc bool[length] : default, length);
                                 var isMatchAll = true;
+                                var addedCount = 0;
                                 for (int i = 0; i < items.Length; i++)
                                 {
                                     var item = items[i];
@@ -238,7 +239,7 @@ namespace ObservableCollections
                                     var isMatch = matches.Span[i] = Filter.IsMatch(item, view);
                                     if (isMatch)
                                     {
-                                        filteredCount++; // increment in this process
+                                        addedCount++;
                                     }
                                     else
                                     {
@@ -257,6 +258,9 @@ namespace ObservableCollections
                                     list.InsertRange(e.NewStartingIndex, xs.AsEnumerable());
                                 }
 #endif
+                                // Apply Count only after the range is fully computed and inserted,
+                                // so a throwing selector or filter cannot leave Count out of sync with the view.
+                                filteredCount += addedCount;
                                 this.InvokeOnAddRange(ViewChanged, RejectedViewChanged, e.NewItems, views.Span, isMatchAll, matches.Span, e.NewStartingIndex);
                             }
                             break;
@@ -274,6 +278,7 @@ namespace ObservableCollections
                                 using var views = new FixedArray<TView>(length);
                                 using var matches = new FixedBoolArray(length < FixedBoolArray.StackallocSize ? stackalloc bool[length] : default, length);
                                 var isMatchAll = true;
+                                var removedCount = 0;
                                 var to = e.OldStartingIndex + length;
                                 var j = 0;
                                 for (int i = e.OldStartingIndex; i < to; i++)
@@ -284,7 +289,7 @@ namespace ObservableCollections
                                     var isMatch = matches.Span[j] = Filter.IsMatch(item);
                                     if (isMatch)
                                     {
-                                        filteredCount--; // decrement in this process
+                                        removedCount++;
                                     }
                                     else
                                     {
@@ -294,6 +299,9 @@ namespace ObservableCollections
                                 }
 
                                 list.RemoveRange(e.OldStartingIndex, e.OldItems.Length);
+                                // Apply Count only after the range is fully computed and removed,
+                                // so a throwing filter cannot leave Count out of sync with the view.
+                                filteredCount -= removedCount;
                                 this.InvokeOnRemoveRange(ViewChanged, RejectedViewChanged, values.Span, views.Span, isMatchAll, matches.Span, e.OldStartingIndex);
                             }
                             break;

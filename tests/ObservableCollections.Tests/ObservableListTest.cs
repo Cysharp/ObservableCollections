@@ -246,5 +246,86 @@ namespace ObservableCollections.Tests
         //    filter1.CalledWhenTrue.Count.Should().Be(3);
         //    filter1.CalledWhenFalse.Count.Should().Be(1);
         //}
+
+        [Fact]
+        public void ViewAddRangeThrowingSelectorDoesNotLeaveInconsistentCount()
+        {
+            var list = new ObservableList<int>();
+            var view = list.CreateView(x => x == 999 ? throw new InvalidOperationException() : x);
+
+            Assert.Throws<InvalidOperationException>(() => list.AddRange(new[] { 2, 999 }));
+
+            list.Should().Equal(2, 999);
+            view.Count.Should().Be(0);
+            view.UnfilteredCount.Should().Be(0);
+            view.Should().BeEmpty();
+            view.Filtered.Should().BeEmpty();
+        }
+
+        [Fact]
+        public void ViewAddRangeThrowingSelectorLeavesExistingViewUnchanged()
+        {
+            var list = new ObservableList<int> { 1 };
+            var view = list.CreateView(x => x == 999 ? throw new InvalidOperationException() : x);
+
+            view.Should().Equal(1);
+            view.Count.Should().Be(1);
+
+            Assert.Throws<InvalidOperationException>(() => list.AddRange(new[] { 2, 999 }));
+
+            list.Should().Equal(1, 2, 999);
+            view.Should().Equal(1);
+            view.Count.Should().Be(1);
+            view.UnfilteredCount.Should().Be(1);
+        }
+
+        [Fact]
+        public void ViewAddRangeThrowingFilterDoesNotLeaveInconsistentCount()
+        {
+            var list = new ObservableList<int>();
+            var view = list.CreateView(x => x);
+            view.AttachFilter(x => x == 999 ? throw new InvalidOperationException() : true);
+
+            Assert.Throws<InvalidOperationException>(() => list.AddRange(new[] { 2, 999 }));
+
+            list.Should().Equal(2, 999);
+            view.Count.Should().Be(0);
+            view.UnfilteredCount.Should().Be(0);
+            view.Should().BeEmpty();
+        }
+
+        [Fact]
+        public void ViewRemoveRangeThrowingFilterDoesNotLeaveInconsistentCount()
+        {
+            var throwOnMatch = false;
+            var list = new ObservableList<int>();
+            var view = list.CreateView(x => x);
+            view.AttachFilter(x => throwOnMatch && x == 999 ? throw new InvalidOperationException() : true);
+
+            list.AddRange(new[] { 2, 3, 999 });
+            view.Should().Equal(2, 3, 999);
+            view.Count.Should().Be(3);
+
+            throwOnMatch = true;
+            Assert.Throws<InvalidOperationException>(() => list.RemoveRange(0, 3));
+
+            list.Should().BeEmpty();
+            view.Count.Should().Be(3);
+            view.UnfilteredCount.Should().Be(3);
+            // Enumeration of the filtered view also calls IsMatch, so inspect Unfiltered
+            // while the filter is still in the throwing state.
+            view.Unfiltered.Select(x => x.View).Should().Equal(2, 3, 999);
+        }
+
+        [Fact]
+        public void ViewAddRangeUpdatesCount()
+        {
+            var list = new ObservableList<int> { 1 };
+            var view = list.CreateView(x => x * 10);
+            list.AddRange(new[] { 2, 3 });
+            view.Should().Equal(10, 20, 30);
+            view.Count.Should().Be(3);
+            view.UnfilteredCount.Should().Be(3);
+        }
     }
 }
