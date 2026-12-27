@@ -10,6 +10,7 @@ namespace ObservableCollections;
 public class AlternateIndexList<T> : IEnumerable<T>
 {
     readonly RefList<IndexedValue> list; // alternate index is ordered
+    bool indexesShifted;
 
     public AlternateIndexList()
     {
@@ -25,6 +26,8 @@ public class AlternateIndexList<T> : IEnumerable<T>
     public void UpdateAlternateIndex(int startIndex, int incr)
     {
         var span = list.AsSpan();
+        // In-place index changes deliberately leave RefList.Version unchanged.
+        if (incr != 0 && (uint)startIndex < (uint)span.Length) indexesShifted = true;
         for (int i = startIndex; i < span.Length; i++)
         {
             span[i].AlternateIndex += incr;
@@ -61,8 +64,36 @@ public class AlternateIndexList<T> : IEnumerable<T>
             index = ~index;
         }
 
-        using var iter = new InsertIterator(startingAlternateIndex, values);
-        list.InsertRange(index, iter);
+        var originalCount = list.Count;
+        var version = list.Version;
+        var previouslyShifted = indexesShifted;
+        indexesShifted = false;
+        InsertIterator? iter = null;
+        try
+        {
+            using (iter = new InsertIterator(startingAlternateIndex, values))
+            {
+                list.InsertRange(index, iter);
+            }
+        }
+        catch
+        {
+            // RefList increments its version once per insert. Only shift an untouched
+            // suffix, and only if all its alternate indexes can still fit in an int.
+            var count = iter?.ConsumedCount ?? 0;
+            if (count > 0 && index < originalCount && !indexesShifted &&
+                list.Count - originalCount == count && list.Version == unchecked(version + count) &&
+                list[list.Count - 1].AlternateIndex <= int.MaxValue - count)
+            {
+                UpdateAlternateIndex(index + count, count);
+            }
+            throw;
+        }
+        finally
+        {
+            // A nested InsertRange must not erase an earlier shift in its caller.
+            indexesShifted |= previouslyShifted;
+        }
         UpdateAlternateIndex(index + iter.ConsumedCount, iter.ConsumedCount);
         return index;
     }
@@ -200,11 +231,11 @@ public class AlternateIndexList<T> : IEnumerable<T>
     }
 
     // Assigns consecutive alternate indexes to the values while they are inserted.
-    // It is both the sequence and its single enumerator, so it can be enumerated only once,
-    // and ConsumedCount equals the number of inserted values only once RefList<T>.InsertRange has enumerated it to the end.
+    // RefList normally disposes it in foreach, but can reject the index before enumeration.
     class InsertIterator(int startingIndex, IEnumerable<T> values) : IEnumerable<IndexedValue>, IEnumerator<IndexedValue>
     {
-        IEnumerator<T> iter = values.GetEnumerator();
+        readonly IEnumerator<T> iter = values.GetEnumerator();
+        bool disposed;
         IndexedValue current;
 
         public int ConsumedCount { get; private set; }
@@ -213,14 +244,19 @@ public class AlternateIndexList<T> : IEnumerable<T>
 
         object IEnumerator.Current => Current;
 
-        public void Dispose() => iter.Dispose();
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            iter.Dispose();
+        }
 
         public bool MoveNext()
         {
             if (iter.MoveNext())
             {
+                current = new(startingIndex + ConsumedCount, iter.Current);
                 ConsumedCount++;
-                current = new(startingIndex++, iter.Current);
                 return true;
             }
             return false;

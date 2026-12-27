@@ -24,6 +24,7 @@ namespace ObservableCollections.Internal
         int version;
 
         public int Count => size;
+        internal int Version => version;
 
         // Returns a reference so that the caller can modify the element in place.
         // The reference points into the current backing array. Do not keep it across an operation that adds, removes or reorders elements:
