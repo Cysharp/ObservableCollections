@@ -1,5 +1,6 @@
 ﻿using ObservableCollections.Internal;
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -36,6 +37,133 @@ public class AlternateIndexListTest
 
         list.InsertRange(1, new[] { "new-foo", "new-bar", "new-baz" });
         list.GetIndexedValues().Should().Equal((0, "foo"), (1, "new-foo"), (2, "new-bar"), (3, "new-baz"), (4, "bar"), (5, "baz"));
+    }
+
+    [Theory]
+    [InlineData("MoveNext")]
+    [InlineData("Current")]
+    [InlineData("Dispose")]
+    public void InsertRangeKeepsInsertedValuesIndexedWhenEnumerationThrows(string throwingMember)
+    {
+        var list = new AlternateIndexList<string>(new[] { (0, "a"), (1, "b"), (5, "c") });
+        var error = new InvalidOperationException();
+        var values = new TestValues(throwingMember, error);
+
+        var thrown = Assert.Throws<InvalidOperationException>(() => list.InsertRange(1, values));
+
+        thrown.Should().BeSameAs(error);
+        list.GetIndexedValues().Should().Equal((0, "a"), (1, "x"), (2, "b"), (6, "c"));
+        list.TryGetAtAlternateIndex(2, out var value).Should().BeTrue();
+        value.Should().Be("b");
+        values.DisposeCount.Should().Be(1);
+    }
+
+    [Fact]
+    public void InsertRangeDisposesEnumeratorWhenIndexCheckFailsBeforeEnumeration()
+    {
+        var list = new AlternateIndexList<string>(new[] { (0, "a"), (1, "b"), (5, "c") });
+        var values = new TestValues(onGetEnumerator: () => list.RemoveAt(5));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => list.InsertRange(6, values));
+
+        values.DisposeCount.Should().Be(1);
+        list.GetIndexedValues().Should().Equal((0, "a"), (1, "b"));
+    }
+
+    [Theory]
+    [InlineData(int.MaxValue - 1)]
+    [InlineData(int.MaxValue)]
+    public void InterruptedInsertRangeDoesNotWrapTheLastIndex(int lastIndex)
+    {
+        var list = new AlternateIndexList<string>(new[] { (0, "a"), (lastIndex, "b") });
+        var error = new InvalidOperationException();
+        var values = new TestValues("MoveNext", error);
+
+        var thrown = Assert.Throws<InvalidOperationException>(() => list.InsertRange(1, values));
+
+        thrown.Should().BeSameAs(error);
+        list.GetIndexedValues().Should().Equal((0, "a"), (1, "x"), (int.MaxValue, "b"));
+        list.TryGetAtAlternateIndex(int.MaxValue, out var value).Should().BeTrue();
+        value.Should().Be("b");
+    }
+
+    [Theory]
+    [InlineData("MoveNext", false)]
+    [InlineData("Dispose", false)]
+    [InlineData("MoveNext", true)]
+    [InlineData("Dispose", true)]
+    public void InterruptedInsertRangeLeavesRebuiltListAlone(string throwingMember, bool sameCount)
+    {
+        var seed = new[] { (0, "a"), (1, "b"), (5, "c") };
+        var list = new AlternateIndexList<string>(seed);
+        var replacement = sameCount ? new[] { (0, "a"), (1, "x"), (2, "b"), (5, "c") } : seed;
+        var error = new InvalidOperationException();
+        var values = new TestValues(throwingMember, error) { BeforeThrow = () => list.Clear(replacement) };
+
+        var thrown = Assert.Throws<InvalidOperationException>(() => list.InsertRange(1, values));
+
+        thrown.Should().BeSameAs(error);
+        list.GetIndexedValues().Should().Equal(replacement);
+    }
+
+    [Fact]
+    public void InterruptedInsertRangeLeavesIndexesChangedBySourceAlone()
+    {
+        var list = new AlternateIndexList<string>(new[] { (0, "a"), (2, "b"), (5, "c"), (9, "d") });
+        var error = new InvalidOperationException();
+        var values = new TestValues("Current", error)
+        {
+            BeforeThrow = () =>
+            {
+                // Change an interior index while preserving both ends of the suffix.
+                list.UpdateAlternateIndex(3, 1);
+                list.UpdateAlternateIndex(4, -1);
+            }
+        };
+
+        var thrown = Assert.Throws<InvalidOperationException>(() => list.InsertRange(1, values));
+
+        thrown.Should().BeSameAs(error);
+        list.GetIndexedValues().Should().Equal((0, "a"), (1, "x"), (2, "b"), (6, "c"), (9, "d"));
+    }
+
+    // Yield one value, then optionally fail while advancing, reading the next value, or disposing.
+    sealed class TestValues(string throwingMember = null, Exception error = null, Action onGetEnumerator = null)
+        : IEnumerable<string>, IEnumerator<string>
+    {
+        int position = -1;
+
+        public Action BeforeThrow { get; init; }
+        public int DisposeCount { get; private set; }
+        public string Current => position == 0 ? "x" : throw Failure();
+        object IEnumerator.Current => Current;
+
+        Exception Failure()
+        {
+            BeforeThrow?.Invoke();
+            return error;
+        }
+
+        public bool MoveNext()
+        {
+            if (++position == 0) return true;
+            if (throwingMember == nameof(MoveNext)) throw Failure();
+            return position == 1 && throwingMember == nameof(Current);
+        }
+
+        public void Dispose()
+        {
+            DisposeCount++;
+            if (throwingMember == nameof(Dispose)) throw Failure();
+        }
+
+        public IEnumerator<string> GetEnumerator()
+        {
+            onGetEnumerator?.Invoke();
+            return this;
+        }
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+        public void Reset() => throw new NotSupportedException();
     }
 
     [Fact]
