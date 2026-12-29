@@ -31,6 +31,13 @@ public class AlternateIndexList<T> : IEnumerable<T>
         }
     }
 
+    internal void ShiftFromAlternateIndex(int alternateIndex, int incr)
+    {
+        // A rejected source item has no slot in the view. Shift from its insertion point.
+        var index = list.BinarySearch(alternateIndex);
+        UpdateAlternateIndex(index < 0 ? ~index : index, incr);
+    }
+
     public T this[int index]
     {
         get => list[index].Value;

@@ -60,6 +60,39 @@ public class ToNotifyCollectionChangedTest
         e.MoveNext().Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Filter_RejectedInsertShiftsFollowingSourceIndexes(bool supportRange)
+    {
+        var list = new ObservableList<int> { 1, 2, 4, 6, 8 };
+        var view = list.CreateView(x => $"${x}");
+        IEnumerable<string> viewList = supportRange ? view.ToViewList() : view.ToNotifyCollectionChanged();
+        view.AttachFilter(x => x % 2 == 0);
+
+        list.Insert(2, 3);
+        list[3] = 10;
+        viewList.Should().Equal("$2", "$10", "$6", "$8");
+
+        list.RemoveRange(3, 2);
+        viewList.Should().Equal("$2", "$8");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Filter_RejectedRemovalShiftsFollowingSourceIndexes(bool supportRange)
+    {
+        var list = new ObservableList<int> { 1, 2, 3, 4, 6 };
+        var view = list.CreateView(x => $"${x}");
+        IEnumerable<string> viewList = supportRange ? view.ToViewList() : view.ToNotifyCollectionChanged();
+        view.AttachFilter(x => x % 2 == 0);
+
+        list.RemoveAt(2);
+        list[2] = 8;
+        viewList.Should().Equal("$2", "$8", "$6");
+    }
+
     /// <summary>
     /// Inserting an element that the filter rejects only shifts the alternate indexes of the filtered view,
     /// and replacing an element that the filter accepts with a value that it also accepts only replaces a value in it;
