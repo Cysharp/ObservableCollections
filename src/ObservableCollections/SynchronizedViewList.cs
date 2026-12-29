@@ -212,10 +212,10 @@ internal sealed class FiltableSynchronizedViewList<T, TView> : NotifyCollectionC
             switch (arg1)
             {
                 case RejectedViewChangedAction.Add:
-                    listView.UpdateAlternateIndex(index, 1);
+                    listView.ShiftFromAlternateIndex(index, 1);
                     break;
                 case RejectedViewChangedAction.Remove:
-                    listView.UpdateAlternateIndex(index, -1);
+                    listView.ShiftFromAlternateIndex(index, -1);
                     break;
                 case RejectedViewChangedAction.Move:
                     if (oldIndex == -1) return;
